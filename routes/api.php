@@ -112,8 +112,9 @@ Route::middleware("auth:sanctum")->group(function () {
             "role" => "required|in:worker,reviewer",
             "site" => "required_if:role,worker|nullable|exists:forms,site",
             "email" => "required|email|unique:users|max:180",
-            "password" => "required|string|min:12|max:72",
+            "password" => "required|string|min:8|max:72",
         ]);
+        abort_if(strlen($d["password"]) > 72, 422, "Գաղտնաբառը պետք է լինի առավելագույնը 72 բայթ։");
         $d["password"] = Hash::make($d["password"]);
         return User::create($d);
     });
