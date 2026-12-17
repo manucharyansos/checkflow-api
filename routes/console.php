@@ -4,7 +4,9 @@ use App\User;
 Artisan::command("flow:admin {email}", function () {
     $p = $this->secret("Password (8+ characters)");
     if (mb_strlen((string) $p, "UTF-8") < 8 || strlen($p) > 72) {
-        throw new Exception("Password must be at least 8 characters and at most 72 bytes");
+        throw new Exception(
+            "Password must be at least 8 characters and at most 72 bytes",
+        );
     }
     User::create([
         "name" => "Admin",
@@ -31,19 +33,10 @@ Artisan::command("flow:import", function () {
     }
 });
 Artisan::command("flow:day", function () {
-    foreach (DB::table("forms")->get() as $f) {
-        if (!str_contains($f->days, now()->format("N"))) {
-            continue;
-        }
-        $day = now()->toDateString();
-        DB::table("runs")->insertOrIgnore([
-            "form_id" => $f->id,
-            "site" => $f->site,
-            "phase" => $f->phase,
-            "items" => $f->items,
-            "day" => $day,
-            "due" => $day . " " . $f->deadline,
-        ]);
+    foreach (DB::table("forms")->pluck("id") as $id) {
+        DB::transaction(function () use ($id) {
+            \App\Planner::today(DB::table("forms")->lockForUpdate()->find($id));
+        });
     }
 });
 Schedule::command("flow:day")->hourly();

@@ -10,7 +10,10 @@ function scopeRuns()
 {
     $q = DB::table("runs");
     if (!manager()) {
-        $q->where("site", auth()->user()->site);
+        $q->where("assignee", auth()->id())->where(
+            "site",
+            auth()->user()->site,
+        );
     }
     return $q;
 }
@@ -63,6 +66,7 @@ Route::middleware("auth:sanctum")->group(function () {
                 ->get()
                 ->map(function ($f) {
                     $f->items = json_decode($f->items);
+                    $f->owners = json_decode($f->owners ?? "[]");
                     return $f;
                 })
             : [];
@@ -114,9 +118,60 @@ Route::middleware("auth:sanctum")->group(function () {
             "email" => "required|email|unique:users|max:180",
             "password" => "required|string|min:8|max:72",
         ]);
-        abort_if(strlen($d["password"]) > 72, 422, "Գաղտնաբառը պետք է լինի առավելագույնը 72 բայթ։");
+        abort_if(
+            strlen($d["password"]) > 72,
+            422,
+            "Գաղտնաբառը պետք է լինի առավելագույնը 72 բայթ։",
+        );
         $d["password"] = Hash::make($d["password"]);
         return User::create($d);
+    });
+    Route::post("forms/{id}/owners", function (Request $r, int $id) {
+        abort_unless($r->user()->role === "admin", 403);
+        return DB::transaction(function () use ($id, $r) {
+            $f = DB::table("forms")->lockForUpdate()->find($id);
+            abort_unless($f, 404);
+            $d = $r->validate([
+                "revision" => "required|integer",
+                "owners" => [
+                    "required",
+                    "array",
+                    "list",
+                    "size:" . count(json_decode($f->items)),
+                ],
+                "owners.*" => [
+                    "nullable",
+                    "integer",
+                    Illuminate\Validation\Rule::exists("users", "id")
+                        ->where("role", "worker")
+                        ->where("site", $f->site),
+                ],
+            ]);
+            abort_if(
+                $f->revision != $d["revision"],
+                409,
+                "Թարմացրու ստուգաթերթը։",
+            );
+            $f->owners = json_encode(
+                array_map(
+                    fn($v) => $v === null ? null : (int) $v,
+                    $d["owners"],
+                ),
+            );
+            DB::table("forms")
+                ->where("id", $id)
+                ->update([
+                    "owners" => $f->owners,
+                    "revision" => $f->revision + 1,
+                ]);
+            $applied = \App\Planner::today($f, true);
+            recordEvent(null, "assign", [
+                "form" => $id,
+                "owners" => $d["owners"],
+                "today" => $applied,
+            ]);
+            return ["ok" => true, "today" => $applied];
+        });
     });
     Route::post("forms", function (Request $r) {
         abort_unless($r->user()->role === "admin", 403);
@@ -128,12 +183,28 @@ Route::middleware("auth:sanctum")->group(function () {
             "deadline" => "required|date_format:H:i",
             "days" => 'required|regex:/^[1-7]{1,7}$/',
         ]);
-        $d["items"] = json_encode(array_values($d["items"]));
-        DB::table("forms")->updateOrInsert(
-            ["site" => $d["site"], "phase" => $d["phase"]],
-            $d,
-        );
-        recordEvent(null, "form", $d);
+        DB::transaction(function () use ($d) {
+            $key = ["site" => $d["site"], "phase" => $d["phase"]];
+            $old = DB::table("forms")->where($key)->lockForUpdate()->first();
+            if ($old) {
+                $items = json_decode($old->items);
+                $owners = json_decode($old->owners ?? "[]");
+                // Only carry over unambiguous exact matches after a template edit.
+                $d["owners"] = json_encode(
+                    array_map(function ($item) use ($items, $owners, $d) {
+                        $matches = array_keys($items, $item, true);
+                        return count($matches) === 1 &&
+                            count(array_keys($d["items"], $item, true)) === 1
+                            ? $owners[$matches[0]] ?? null
+                            : null;
+                    }, $d["items"]),
+                );
+                $d["revision"] = $old->revision + 1;
+            }
+            $d["items"] = json_encode(array_values($d["items"]));
+            DB::table("forms")->updateOrInsert($key, $d);
+            recordEvent(null, "form", $d);
+        });
         Illuminate\Support\Facades\Artisan::call("flow:day");
         return ["ok" => true];
     });
@@ -152,7 +223,13 @@ Route::middleware("auth:sanctum")->group(function () {
             $v = ["version" => $a->version + 1];
             if (in_array($r->action, ["save", "submit"])) {
                 abort_unless(
-                    in_array($a->status, ["pending", "draft", "returned"]) &&
+                    ($a->assignee === auth()->id() ||
+                        (!$a->assignee && manager())) &&
+                        in_array($a->status, [
+                            "pending",
+                            "draft",
+                            "returned",
+                        ]) &&
                         (!$a->author || $a->author === auth()->id()),
                     403,
                 );
