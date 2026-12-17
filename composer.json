@@ -1,4 +1,16 @@
-{"name":"checkflow/api","require":{"php":"^8.2","laravel/framework":"^12.0","laravel/sanctum":"^4.0"},"autoload":{"psr-4":{"App\\":"app/"}},
+{
+    "name": "checkflow/api",
+    "require": {
+        "php": "^8.2",
+        "laravel/framework": "^12.0",
+        "laravel/sanctum": "^4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "app/",
+            "Database\\Seeders\\": "database/seeders/"
+        }
+    },
     "config": {
         "platform": {
             "php": "8.2.0"
