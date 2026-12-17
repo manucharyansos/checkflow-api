@@ -2,9 +2,9 @@
 use Illuminate\Support\Facades\{DB, Artisan, Schedule, Hash};
 use App\User;
 Artisan::command("flow:admin {email}", function () {
-    $p = $this->secret("Password (12+ characters)");
-    if (strlen($p) < 12 || strlen($p) > 72) {
-        throw new Exception("Password must be 12 to 72 bytes");
+    $p = $this->secret("Password (8+ characters)");
+    if (mb_strlen((string) $p, "UTF-8") < 8 || strlen($p) > 72) {
+        throw new Exception("Password must be at least 8 characters and at most 72 bytes");
     }
     User::create([
         "name" => "Admin",
