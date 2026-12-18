@@ -19,12 +19,19 @@ final class DemoSeeder extends Seeder
             || $db->getConfig('write') || $db->getConfig('read')) {
             throw new RuntimeException('DemoSeeder requires local MySQL database checkflow.');
         }
-        if (!Schema::hasColumn('runs', 'assignee')) {
+        if (!Schema::hasColumn('runs', 'assignee') || !Schema::hasTable('kiosk_cards')) {
             throw new RuntimeException('Run php artisan migrate first.');
         }
         $path = env('CHECKFLOW_DEMO_FILE', storage_path('app/private/CheckFlow-Demo.json'));
-        if (!is_file($path)) {
-            throw new RuntimeException('Set CHECKFLOW_DEMO_FILE to the private CheckFlow-Demo.json path.');
+        $cards = new DemoCards();
+        if (!$path || !is_file($path)) {
+            $this->command?->info('Using local test accounts and built-in defaults. No private file loaded.');
+            $rows = DB::transaction(function () use ($cards) {
+                $cards->prepare();
+                return $cards->activate();
+            });
+            $this->command?->table(['Site','Card','PIN','Runs today'], $rows);
+            return;
         }
         $data = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
         Validator::make($data, [
@@ -46,7 +53,7 @@ final class DemoSeeder extends Seeder
         if (strlen($data['password']) > 72) {
             throw new RuntimeException('Password exceeds 72 bytes.');
         }
-        $report = DB::transaction(function () use ($data) {
+        [$report,$rows] = DB::transaction(function () use ($data,$cards) {
             $ids = $this->employees($data['users'], $data['password']);
             $report = [];
             foreach ($data['forms'] as $row) {
@@ -64,8 +71,9 @@ final class DemoSeeder extends Seeder
                 }
                 $report[$key] = $this->plan($row, $owners);
             }
-            return $report;
+            return [$report,$cards->activate($ids)];
         });
+        $this->command?->table(['Site','Card','PIN','Runs today'], $rows);
         foreach ($report as $key => $line) {
             $this->command?->info("$key $line");
         }
