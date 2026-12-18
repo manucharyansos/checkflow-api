@@ -45,6 +45,7 @@ Route::post("login", function (Request $r) {
 })->middleware("throttle:10,1");
 Route::middleware("auth:sanctum")->group(function () {
     require __DIR__ . "/people.php";
+    require __DIR__ . "/layouts.php";
     Route::post("logout", function (Request $r) {
         $r->user()->currentAccessToken()->delete();
         return ["ok" => true];
@@ -67,6 +68,7 @@ Route::middleware("auth:sanctum")->group(function () {
                 ->get()
                 ->map(function ($f) {
                     $f->items = json_decode($f->items);
+                    $f->keys = sheetKeys($f->id, $f->items);
                     $f->owners = json_decode($f->owners ?? "[]");
                     return $f;
                 })
@@ -79,9 +81,11 @@ Route::middleware("auth:sanctum")->group(function () {
         return [
             "lead" => sectionLead(),
             "leads" => manager() ? DB::table("section_leads")->get() : [],
+            "layouts" => sheetLayouts($monthly),
             "grid" => $monthly->map(
                 fn($row) => array_replace((array) $row, [
                     "items" => json_decode($row->items),
+                    "keys" => sheetKeys($row->form_id, json_decode($row->items)),
                     "answers" => json_decode($row->answers),
                 ]),
             ),
