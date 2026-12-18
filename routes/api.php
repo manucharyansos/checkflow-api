@@ -46,6 +46,7 @@ Route::post("login", function (Request $r) {
 require __DIR__ . "/kiosk.php";
 Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
     require __DIR__ . "/people.php";
+    require __DIR__ . "/photos.php";
     require __DIR__ . "/layouts.php";
     Route::post("logout", function (Request $r) {
         $r->user()->currentAccessToken()->delete();
@@ -78,6 +79,9 @@ Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
             $a->late = ($a->submitted ?? now()->toDateTimeString()) > $a->due;
         }
         if (\App\Kiosk::active()) {
+            foreach ($runs as $run) {
+                $run->photos = inspectionPhotos($run->form_id, $run->items);
+            }
             return response()->json(["day"=>$day,"runs"=>$runs])->header("Cache-Control","no-store");
         }
         $issues = DB::table("issues")
