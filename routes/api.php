@@ -53,6 +53,23 @@ Route::middleware("auth:sanctum")->group(function () {
     Route::get("state", function (Request $r) {
         $r->validate(["day" => "nullable|date_format:Y-m-d"]);
         $day = $r->day ?? today()->toDateString();
+        // Local installations may have no scheduler. Only plan today, never backfill history.
+        if ($day === today()->toDateString()) {
+            $missing = DB::table("forms")
+                ->where("days", "like", "%" . now()->format("N") . "%")
+                ->when(!manager(), fn($q) => $q->where("site", $r->user()->site))
+                ->whereNotExists(fn($q) => $q->selectRaw("1")->from("runs")
+                    ->whereColumn("runs.form_id", "forms.id")->where("day", $day))
+                ->pluck("id");
+            foreach ($missing as $id) {
+                DB::transaction(function () use ($id) {
+                    $form = DB::table("forms")->lockForUpdate()->find($id);
+                    if ($form) {
+                        \App\Planner::today($form);
+                    }
+                }, 3);
+            }
+        }
         $runs = scopeRuns()->where("day", $day)->get();
         foreach ($runs as $a) {
             $a->items = json_decode($a->items);
@@ -79,6 +96,7 @@ Route::middleware("auth:sanctum")->group(function () {
             ->orderBy("id")
             ->get();
         return [
+            "today" => today()->toDateString(),
             "lead" => sectionLead(),
             "leads" => manager() ? DB::table("section_leads")->get() : [],
             "layouts" => sheetLayouts($monthly),
