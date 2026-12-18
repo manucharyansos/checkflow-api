@@ -10,10 +10,10 @@ function scopeRuns()
 {
     $q = DB::table("runs");
     if (!manager()) {
-        $q->where("assignee", auth()->id())->where(
-            "site",
-            auth()->user()->site,
-        );
+        if (!sectionLead()) {
+            $q->where("assignee", auth()->id());
+        }
+        $q->where("site", auth()->user()->site);
     }
     return $q;
 }
@@ -44,6 +44,7 @@ Route::post("login", function (Request $r) {
     ];
 })->middleware("throttle:10,1");
 Route::middleware("auth:sanctum")->group(function () {
+    require __DIR__ . "/people.php";
     Route::post("logout", function (Request $r) {
         $r->user()->currentAccessToken()->delete();
         return ["ok" => true];
@@ -70,11 +71,22 @@ Route::middleware("auth:sanctum")->group(function () {
                     return $f;
                 })
             : [];
+        $monthly = scopeRuns()
+            ->where("day", "like", substr($day, 0, 7) . "%")
+            ->orderBy("day")
+            ->orderBy("id")
+            ->get();
         return [
+            "lead" => sectionLead(),
+            "leads" => manager() ? DB::table("section_leads")->get() : [],
+            "grid" => $monthly->map(
+                fn($row) => array_replace((array) $row, [
+                    "items" => json_decode($row->items),
+                    "answers" => json_decode($row->answers),
+                ]),
+            ),
             "me" => $r->user(),
-            "month" => scopeRuns()
-                ->where("day", "like", substr($day, 0, 7) . "%")
-                ->get()
+            "month" => $monthly
                 ->groupBy(fn($a) => $a->form_id)
                 ->map(function ($group) {
                     $sent = $group->whereIn("status", [
@@ -103,7 +115,7 @@ Route::middleware("auth:sanctum")->group(function () {
             "runs" => $runs,
             "issues" => $issues,
             "forms" => $forms,
-            "users" => manager() ? User::all() : [],
+            "users" => teamMembers(),
             "events" => manager()
                 ? DB::table("events")->latest("id")->limit(100)->get()
                 : [],
@@ -123,6 +135,9 @@ Route::middleware("auth:sanctum")->group(function () {
             422,
             "Գաղտնաբառը պետք է լինի առավելագույնը 72 բայթ։",
         );
+        if ($d["role"] === "reviewer") {
+            $d["site"] = null;
+        }
         $d["password"] = Hash::make($d["password"]);
         return User::create($d);
     });
