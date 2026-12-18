@@ -260,8 +260,8 @@ Route::middleware("auth:sanctum")->group(function () {
             $v = ["version" => $a->version + 1];
             if (in_array($r->action, ["save", "submit"])) {
                 abort_unless(
-                    ($a->assignee === auth()->id() ||
-                        (!$a->assignee && manager())) &&
+                    auth()->user()->role === "worker" &&
+                        $a->assignee === auth()->id() &&
                         in_array($a->status, [
                             "pending",
                             "draft",
