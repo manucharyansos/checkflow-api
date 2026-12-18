@@ -10,7 +10,7 @@ function scopeRuns()
 {
     $q = DB::table("runs");
     if (!manager()) {
-        if (!sectionLead()) {
+        if (\App\Kiosk::active() || !sectionLead()) {
             $q->where("assignee", auth()->id());
         }
         $q->where("site", auth()->user()->site);
@@ -43,7 +43,8 @@ Route::post("login", function (Request $r) {
             ->plainTextToken,
     ];
 })->middleware("throttle:10,1");
-Route::middleware("auth:sanctum")->group(function () {
+require __DIR__ . "/kiosk.php";
+Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
     require __DIR__ . "/people.php";
     require __DIR__ . "/layouts.php";
     Route::post("logout", function (Request $r) {
@@ -75,6 +76,9 @@ Route::middleware("auth:sanctum")->group(function () {
             $a->items = json_decode($a->items);
             $a->answers = json_decode($a->answers);
             $a->late = ($a->submitted ?? now()->toDateTimeString()) > $a->due;
+        }
+        if (\App\Kiosk::active()) {
+            return response()->json(["day"=>$day,"runs"=>$runs])->header("Cache-Control","no-store");
         }
         $issues = DB::table("issues")
             ->whereIn("run_id", scopeRuns()->select("id"))
@@ -248,6 +252,7 @@ Route::middleware("auth:sanctum")->group(function () {
     Route::post("runs/{id}", function (Request $r, int $id) {
         return DB::transaction(function () use ($r, $id) {
             $a = scopeRuns()->where("id", $id)->lockForUpdate()->firstOrFail();
+            abort_if(\App\Kiosk::active() && $a->day !== today()->toDateString(),403);
             $r->validate([
                 "version" => "required|integer",
                 "action" => "required|in:save,submit,approve,return",

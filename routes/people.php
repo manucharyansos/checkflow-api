@@ -136,6 +136,9 @@ Route::post("users/{id}", function (Request $r, int $id) {
         $u->fill($d);
         $fields = array_keys($u->getDirty());
         $u->save();
+        if (array_intersect($fields, ["role","site"])) {
+            DB::table("kiosk_cards")->where("worker",$id)->delete();
+        }
         if (array_intersect($fields, ["password", "email", "role", "site"])) {
             $tokens = $u->tokens();
             if ($self) {
