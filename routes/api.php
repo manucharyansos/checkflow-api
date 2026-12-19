@@ -84,9 +84,18 @@ Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
             }
             return response()->json(["day"=>$day,"runs"=>$runs])->header("Cache-Control","no-store");
         }
+        // Context for the issues page: area, phase, day and who reported it.
         $issues = DB::table("issues")
-            ->whereIn("run_id", scopeRuns()->select("id"))
-            ->orderByDesc("id")
+            ->leftJoin("runs", "runs.id", "=", "issues.run_id")
+            ->whereIn("issues.run_id", scopeRuns()->select("id"))
+            ->select(
+                "issues.*",
+                "runs.site as site",
+                "runs.phase as phase",
+                "runs.day as day",
+                DB::raw("COALESCE(runs.author, runs.assignee) as reporter"),
+            )
+            ->orderByDesc("issues.id")
             ->get();
         $forms = manager()
             ? DB::table("forms")
