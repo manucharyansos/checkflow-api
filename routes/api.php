@@ -73,7 +73,14 @@ Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
             }
         }
         $runs = scopeRuns()->where("day", $day)->get();
+        $criticalByForm = \Illuminate\Support\Facades\Schema::hasColumn("forms", "critical")
+            ? DB::table("forms")->whereIn("id", $runs->pluck("form_id")->unique())->pluck("critical", "id")
+            : collect();
         foreach ($runs as $a) {
+            $a->critical = array_values(array_intersect(
+                json_decode($criticalByForm[$a->form_id] ?? "[]", true) ?: [],
+                json_decode($a->items, true) ?: [],
+            ));
             $a->items = json_decode($a->items);
             $a->answers = json_decode($a->answers);
             $a->late = ($a->submitted ?? now()->toDateTimeString()) > $a->due;
@@ -87,6 +94,7 @@ Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
         // Context for the issues page: area, phase, day and who reported it.
         $issues = DB::table("issues")
             ->leftJoin("runs", "runs.id", "=", "issues.run_id")
+            ->leftJoin("forms", "forms.id", "=", "runs.form_id")
             ->whereIn("issues.run_id", scopeRuns()->select("id"))
             ->select(
                 "issues.*",
@@ -94,9 +102,17 @@ Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
                 "runs.phase as phase",
                 "runs.day as day",
                 DB::raw("COALESCE(runs.author, runs.assignee) as reporter"),
+                \Illuminate\Support\Facades\Schema::hasColumn("forms", "critical")
+                    ? "forms.critical as form_critical"
+                    : DB::raw("NULL as form_critical"),
             )
             ->orderByDesc("issues.id")
-            ->get();
+            ->get()
+            ->map(function ($i) {
+                $i->critical = in_array($i->question, json_decode($i->form_critical ?? "[]", true) ?: [], true);
+                unset($i->form_critical);
+                return $i;
+            });
         $forms = manager()
             ? DB::table("forms")
                 ->get()
@@ -104,6 +120,7 @@ Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
                     $f->items = json_decode($f->items);
                     $f->keys = sheetKeys($f->id, $f->items);
                     $f->owners = json_decode($f->owners ?? "[]");
+                    $f->critical = json_decode($f->critical ?? "[]") ?: [];
                     return $f;
                 })
             : [];
@@ -236,7 +253,14 @@ Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
             "items.*" => "required|string|max:500",
             "deadline" => "required|date_format:H:i",
             "days" => 'required|regex:/^[1-7]{1,7}$/',
+            "critical" => "nullable|array|max:100",
+            "critical.*" => "string|max:500",
         ]);
+        if (!\Illuminate\Support\Facades\Schema::hasColumn("forms", "critical")) {
+            unset($d["critical"]);
+        } elseif (array_key_exists("critical", $d)) {
+            $d["critical"] = json_encode(array_values(array_intersect($d["critical"] ?? [], $d["items"])));
+        }
         DB::transaction(function () use ($d) {
             $key = ["site" => $d["site"], "phase" => $d["phase"]];
             $old = DB::table("forms")->where($key)->lockForUpdate()->first();
