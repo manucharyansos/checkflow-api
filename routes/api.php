@@ -132,7 +132,12 @@ Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
         return [
             "today" => today()->toDateString(),
             "lead" => sectionLead(),
-            "leads" => manager() ? DB::table("section_leads")->get() : [],
+            // Non-managers see only their own area's lead.
+            "leads" => manager()
+                ? DB::table("section_leads")->get()
+                : DB::table("section_leads")->where("site", $r->user()->site)->get(),
+            // Security chief(s): name and email for the summary's supervisor / emergency contact.
+            "reviewers" => DB::table("users")->where("role", "reviewer")->get(["id", "name", "email"]),
             "layouts" => sheetLayouts($monthly),
             "grid" => $monthly->map(
                 fn($row) => array_replace((array) $row, [
