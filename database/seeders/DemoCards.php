@@ -1,13 +1,14 @@
 <?php
 namespace Database\Seeders;
 
-use App\{Kiosk, Planner, User};
+use App\{Planner, User};
 use Illuminate\Support\Facades\{DB, Hash};
 use RuntimeException;
 
 final class DemoCards
 {
     // Local fixtures only. Keep the private employee list out of the repository.
+    private const SITES = ['Գրասենյակ', 'Արտադրամաս 1', 'Արտադրամաս 2'];
     private const TASKS = [
         [
             ['Արտաքին զննում','Ազդանշանի անջատում','Դռների բացում','Լուսավորություն','Սերվերային սենյակ','Տեսախցիկներ','Հրդեհային անվտանգություն'],
@@ -28,7 +29,7 @@ final class DemoCards
     {
         $manual = DB::table('events')->where('action','assign')->pluck('payload')
             ->map(fn($v)=>json_decode($v,true)['form'] ?? null);
-        foreach (Kiosk::SITES as $n=>$site) {
+        foreach (self::SITES as $n=>$site) {
             $staff = $this->staff($site);
             $forms = DB::table('forms')->where('site',$site)->lockForUpdate()->get();
             $assigned = $forms->flatMap(fn($f)=>json_decode($f->owners ?? '[]',true))->filter();
@@ -88,7 +89,7 @@ final class DemoCards
         $report = [];
         $manual = DB::table('events')->where('action','card')->pluck('payload')
             ->map(fn($v)=>json_decode($v,true)['worker'] ?? null);
-        foreach (Kiosk::SITES as $site) {
+        foreach (self::SITES as $site) {
             $users = $this->staff($site);
             if ($imported) {
                 $users = $users->merge(User::whereIn('id',$imported)->where('role','worker')
@@ -98,12 +99,14 @@ final class DemoCards
                 $where = ['site'=>$site,'worker'=>$user->id];
                 $card = DB::table('kiosk_cards')->where($where)->lockForUpdate()->first();
                 $label = $card->label ?? preg_replace('/ \(թեստ\)$/u','',$user->name);
-                $pin = sprintf('%06d', hexdec(substr(hash_hmac('sha256','checkflow-demo:'.$user->email,$key),0,7)) % 1000000);
+                $pin = sprintf('%04d', hexdec(substr(hash_hmac('sha256','checkflow-demo:'.$user->email,$key),0,7)) % 10000);
                 if (!$card && $manual->contains($user->id)) {
                     $pin = 'Disabled by admin';
                 } elseif (!$card) {
                     $label = mb_substr($label,0,70);
                     DB::table('kiosk_cards')->insert($where+['label'=>$label,'pin_hash'=>Hash::make($pin)]);
+                } elseif (!$card->pin_hash) {
+                    DB::table('kiosk_cards')->where('id',$card->id)->update(['pin_hash'=>Hash::make($pin)]);
                 } elseif (!Hash::check($pin,$card->pin_hash)) {
                     $pin = 'Custom PIN (unchanged)';
                 }

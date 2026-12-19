@@ -5,11 +5,11 @@ use Illuminate\Support\Facades\{DB, Hash, Route, RateLimiter};
 use Illuminate\Validation\Rule;
 
 Route::get('cards', function (Request $r) {
-    $site = $r->validate(['site'=>['nullable', Rule::in(Kiosk::SITES)]])['site'] ?? null;
+    $site = $r->validate(['site'=>['nullable', Rule::in(Kiosk::sites())]])['site'] ?? null;
     $cards = DB::table('kiosk_cards as c');
     if (!$site) {
         $photos = $cards->where('worker', 0)->pluck('photo', 'site');
-        $rows = array_map(fn($name) => ['label'=>$name, 'photo'=>$photos[$name] ?? null], Kiosk::SITES);
+        $rows = array_map(fn($name) => ['label'=>$name, 'photo'=>$photos[$name] ?? null], Kiosk::sites());
     } else {
         $rows = $cards->join('users as u','u.id','=','c.worker')
             ->whereColumn('u.site','c.site')->where('c.site',$site)->where('u.role','worker')
@@ -19,7 +19,7 @@ Route::get('cards', function (Request $r) {
 })->middleware('throttle:100,1');
 
 Route::post('pin', function (Request $r) {
-    $d = $r->validate(['card'=>'required|integer','pin'=>['required','string','regex:/^[0-9]{6}$/D']]);
+    $d = $r->validate(['card'=>'required|integer','pin'=>['required','string','regex:/^[0-9]{4}$/D']]);
     $key = 'checkflow-pin:'.(int)$d['card'];
     abort_if(RateLimiter::tooManyAttempts($key, 5), 429);
     RateLimiter::hit($key, 300);
@@ -38,10 +38,10 @@ Route::post('pin', function (Request $r) {
 Route::post('cards', function (Request $r) {
     abort_unless($r->user()->role === 'admin' && !Kiosk::active(),403);
     $d = $r->validate([
-        'site'=>['required', Rule::in(Kiosk::SITES)],
+        'site'=>['required', Rule::in(Kiosk::sites())],
         'worker'=>'required|integer|min:0',
         'label'=>'nullable|string|max:70',
-        'pin'=>['nullable','string','regex:/^[0-9]{6}$/D'],
+        'pin'=>['nullable','string','regex:/^[0-9]{4}$/D'],
         'photo'=>'nullable|string|max:220000',
         'remove'=>'nullable|boolean',
     ]);
@@ -53,7 +53,7 @@ Route::post('cards', function (Request $r) {
             $u = User::where('role','worker')->where('site',$key['site'])->lockForUpdate()->findOrFail($key['worker']);
             $u->tokens()->where('name','kiosk')->delete();
             if (empty($d['remove'])) {
-                abort_unless(!empty($d['label']) && ($card || isset($d['pin'])),422);
+                abort_unless(!empty($d['label']) && ($card?->pin_hash || isset($d['pin'])),422);
                 $changes['label'] = $d['label'];
                 if (isset($d['pin'])) $changes['pin_hash'] = Hash::make($d['pin']);
             }
@@ -80,6 +80,14 @@ Route::post('cards', function (Request $r) {
 
 Route::get('card-settings', function(Request $r) {
     abort_unless($r->user()->role === 'admin' && !Kiosk::active(),403);
-    $d=$r->validate(['site'=>['required',Rule::in(Kiosk::SITES)],'worker'=>'required|integer|min:0']);
-    return response()->json(DB::table('kiosk_cards')->where($d)->first(['id','label','photo']) ?? [])->header('Cache-Control','no-store');
+    $d=$r->validate(['site'=>['required',Rule::in(Kiosk::sites())],'worker'=>'required|integer|min:0']);
+    return response()->json(DB::table('kiosk_cards')->where($d)->selectRaw('id, label, photo, pin_hash is not null as has_pin')->first() ?? [])->header('Cache-Control','no-store');
+})->middleware('auth:sanctum');
+
+Route::get('card-list', function(Request $r) {
+    abort_unless($r->user()->role === 'admin' && !Kiosk::active(),403);
+    $site = $r->validate(['site'=>['required',Rule::in(Kiosk::sites())]])['site'];
+    return response()->json(DB::table('kiosk_cards')->where('site',$site)
+        ->selectRaw('worker, label, pin_hash is not null as has_pin, photo is not null as has_photo')->get())
+        ->header('Cache-Control','no-store');
 })->middleware('auth:sanctum');
