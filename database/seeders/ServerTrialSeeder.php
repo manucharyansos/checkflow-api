@@ -20,15 +20,15 @@ final class ServerTrialSeeder extends Seeder
         }
 
         $rows = DB::transaction(function () {
-            // Allow existing administrators, but never mix test fixtures with existing business data.
+            // Allow existing administrators and reviewers; never mix fixtures with business data.
             if (!User::where('role', 'admin')->exists()) {
                 throw new RuntimeException('Create the administrator first with php artisan flow:setup.');
             }
-            if (User::where('role', '!=', 'admin')->exists()) {
-                throw new RuntimeException('Non-admin accounts already exist. No trial data was created.');
+            if (User::whereNotIn('role', ['admin', 'reviewer'])->exists()) {
+                throw new RuntimeException('Worker or unsupported accounts already exist. No trial data was created.');
             }
 
-            foreach (['forms', 'runs', 'issues', 'events', 'kiosk_cards', 'section_leads', 'sheet_layouts', 'item_photos'] as $table) {
+            foreach (['forms', 'runs', 'issues', 'kiosk_cards', 'section_leads', 'sheet_layouts', 'item_photos'] as $table) {
                 if (DB::table($table)->exists()) {
                     throw new RuntimeException("Existing data in $table. No trial data was created.");
                 }
