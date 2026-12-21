@@ -7,7 +7,7 @@ use RuntimeException;
 
 final class DemoCards
 {
-    // Local fixtures only. Keep the private employee list out of the repository.
+    // Synthetic fixtures only. Keep the private employee list out of the repository.
     private const SITES = ['Գրասենյակ', 'Արտադրամաս 1', 'Արտադրամաս 2'];
     private const TASKS = [
         [
@@ -25,11 +25,12 @@ final class DemoCards
         [[0,0,1,1,1,2,3,4,5],[0,2,1,3,4,5,1,0,1,0,0]],
     ];
 
-    public function prepare(): void
+    public function prepare(string $siteSuffix = ''): void
     {
         $manual = DB::table('events')->where('action','assign')->pluck('payload')
             ->map(fn($v)=>json_decode($v,true)['form'] ?? null);
         foreach (self::SITES as $n=>$site) {
+            $site .= $siteSuffix;
             $staff = $this->staff($site);
             $forms = DB::table('forms')->where('site',$site)->lockForUpdate()->get();
             $assigned = $forms->flatMap(fn($f)=>json_decode($f->owners ?? '[]',true))->filter();
