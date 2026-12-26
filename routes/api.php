@@ -334,13 +334,6 @@ Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
                     "answers.*" => "array:value,note",
                 ]);
                 foreach ($r->answers as $i => $answer) {
-                    if ($submit && $answer["value"] === "na") {
-                        abort_if(
-                            trim($answer["note"] ?? "") === "",
-                            422,
-                            "Հիմնավորիր՝ ինչու չի կիրառվում",
-                        );
-                    }
                     if ($submit && ($answer["value"] ?? "") === "no") {
                         $note = trim($answer["note"] ?? "");
                         abort_if($note === "", 422, "Նշիր խնդրի պատճառը");
