@@ -354,8 +354,9 @@ Route::middleware(["auth:sanctum", \App\Kiosk::class])->group(function () {
                     "submitted" => $submit ? now() : null,
                 ];
             } else {
+                // scopeRuns() already limits a section lead to their own site.
                 abort_unless(
-                    manager() &&
+                    (manager() || (sectionLead() && !\App\Kiosk::active())) &&
                         $a->status === "submitted" &&
                         $a->author !== auth()->id(),
                     403,
